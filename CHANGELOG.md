@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-magic-login` will be documented in this file.
 
+## 2.7.0 - 2026-12-04
+
+### What's Changed
+
+* Make magic links single-use by default by @enricodelazzari in https://github.com/maize-tech/laravel-magic-login/pull/50
+
+**Full Changelog**: https://github.com/maize-tech/laravel-magic-login/compare/2.6.0...2.7.0
+
 ## 2.6.0 - 2026-12-04
 
 ### What's Changed
