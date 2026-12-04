@@ -13,8 +13,6 @@ class MagicLoginController
 {
     public function __invoke(MagicLoginRequest $request): Redirector|RedirectResponse
     {
-        $model = null;
-
         try {
             /** @var MagicLogin */
             $model = Config::getModel()
@@ -26,7 +24,6 @@ class MagicLoginController
 
             return redirect($model->redirect_url);
         } catch (Exception) {
-            auth()->guard()->logout();
             throw Config::getException();
         }
     }
