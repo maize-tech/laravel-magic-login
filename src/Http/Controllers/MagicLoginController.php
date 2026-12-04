@@ -20,7 +20,7 @@ class MagicLoginController
             $model = Config::getModel()
                 ->query()
                 ->with('authenticatable')
-                ->findOrFail($request->uuid());
+                ->findOrFail($request->getUuid());
 
             $model->login();
 
