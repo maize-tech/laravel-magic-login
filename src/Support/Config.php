@@ -50,7 +50,7 @@ class Config
 
     public static function getLoginLimits(?int $loginLimits = null): int
     {
-        $loginLimits ??= config('magic-login.logins_limit') ?? -1;
+        $loginLimits ??= config('magic-login.logins_limit') ?? 1;
 
         if ($loginLimits < -1) {
             throw new Exception('The logins limit cannot be less than -1');

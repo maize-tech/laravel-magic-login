@@ -122,9 +122,12 @@ return [
     |
     | Here you can specify the amount of logins a user can perform with the
     | same magic link.
-    | Can be either -1, which lets the user login indefinitely, or any number
-    | greater than or equal to 1.
-    | By default, the value is -1.
+    | Can be either any number greater than or equal to 1, or -1, which lets
+    | the user login indefinitely until the link expires or is revoked.
+    | Anyone who obtains a copy of a reusable link (e.g. from access logs,
+    | browser history or a forwarded email) can login as its owner, so raise
+    | the limit only if you really need to.
+    | By default, the value is 1 (single-use links).
     |
     */
 
@@ -399,8 +402,10 @@ When not provided, the default value defined in `guard` attribute under `config/
 
 #### Logins limit
 
+By default, magic links are single-use: once a link has been used to login, any further request with the same link is rejected.
+
 You can define the amount of times a single link can be used before expiring.
-The value can be either -1, which lets the user login indefinitely, or any number greater than or equal to 1:
+The value can be either any number greater than or equal to 1, or -1, which lets the user login indefinitely:
 
 ``` php
 use App\Models\User;
@@ -419,7 +424,11 @@ $magicLink = MagicLink::send(
 );
 ```
 
-When not provided, the default value defined in `logins_limit` attribute under `config/magic-login.php` will be used.
+When not provided, the default value defined in `logins_limit` attribute under `config/magic-login.php` will be used (`1` when not set).
+
+> [!WARNING]
+> A link that can be used more than once stays a valid credential after the first login, until it expires or is revoked.
+> Magic links are `GET` URLs and can end up in access logs, browser history, mail gateways or forwarded emails: anyone who obtains a copy of a reusable link can login as its owner.
 
 #### Custom metadata
 

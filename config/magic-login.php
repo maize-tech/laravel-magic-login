@@ -90,9 +90,12 @@ return [
     |
     | Here you can specify the amount of logins a user can perform with the
     | same magic link.
-    | Can be either -1, which lets the user login indefinitely, or any number
-    | greater than or equal to 1.
-    | By default, the value is -1.
+    | Can be either any number greater than or equal to 1, or -1, which lets
+    | the user login indefinitely until the link expires or is revoked.
+    | Anyone who obtains a copy of a reusable link (e.g. from access logs,
+    | browser history or a forwarded email) can login as its owner, so raise
+    | the limit only if you really need to.
+    | By default, the value is 1 (single-use links).
     |
     */
 

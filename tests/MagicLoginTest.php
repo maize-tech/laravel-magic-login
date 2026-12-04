@@ -275,6 +275,7 @@ it('can invalidate the old uri and regenerate a new one', function (Authenticata
         fn ($user) => MagicLink::make(
             authenticatable: $user,
             redirectUrl: '/home',
+            loginsLimit: -1, // links are reused to tell revocation apart from consumption
         ),
         'home',
         200,
@@ -322,6 +323,7 @@ it('can force single uri for single user', function (Authenticatable&Model $user
         fn ($user) => MagicLink::make(
             authenticatable: $user,
             redirectUrl: '/home',
+            loginsLimit: -1, // links are reused to check they are not revoked
         ),
         'home',
         200,
@@ -410,6 +412,59 @@ it('can change invalid signature http status code', function () {
         ->getJson($uri)
         ->assertStatus(418)
         ->assertSeeText('Invalid signature (418).');
+});
+
+it('issues single-use links with the default configuration', function () {
+    expect(config('magic-login.logins_limit'))->toBeNull();
+
+    $user = User::factory()->create();
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    expect(MagicLogin::first()->logins_limit)->toBe(1);
+
+    followingRedirects()
+        ->assertGuest()
+        ->getJson($uri)
+        ->assertStatus(200)
+        ->assertSeeText('home');
+
+    auth()->logout();
+
+    followingRedirects()
+        ->assertGuest()
+        ->getJson($uri)
+        ->assertStatus(403)
+        ->assertSeeText('Invalid signature.');
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(1);
+});
+
+it('allows unlimited logins only when explicitly configured', function () {
+    config()->set('magic-login.logins_limit', -1);
+
+    $user = User::factory()->create();
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    expect(MagicLogin::first()->logins_limit)->toBe(-1);
+
+    for ($i = 0; $i < 3; $i++) {
+        followingRedirects()
+            ->assertGuest()
+            ->getJson($uri)
+            ->assertStatus(200)
+            ->assertSeeText('home');
+
+        auth()->logout();
+    }
 });
 
 it('can work with logins limit', function ($limit) {
