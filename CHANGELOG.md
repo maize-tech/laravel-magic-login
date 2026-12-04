@@ -2,6 +2,15 @@
 
 All notable changes to `laravel-magic-login` will be documented in this file.
 
+## 2.6.0 - 2026-12-04
+
+### What's Changed
+
+* Rename MagicLoginRequest::uuid() to getUuid() for Laravel 13 compatibility by @enricodelazzari in https://github.com/maize-tech/laravel-magic-login/pull/49
+* Harden logins limit handling on magic link login by @enricodelazzari in https://github.com/maize-tech/laravel-magic-login/pull/48
+
+**Full Changelog**: https://github.com/maize-tech/laravel-magic-login/compare/2.5.0...2.6.0
+
 ## 2.4.0 - 2026-06-10
 
 ### What's Changed
