@@ -1,9 +1,11 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Maize\MagicLogin\Facades\MagicLink;
 use Maize\MagicLogin\Models\MagicLogin;
@@ -435,6 +437,101 @@ it('can work with logins limit', function ($limit) {
         ->assertStatus(403)
         ->assertSeeText('Invalid signature.');
 })->with([1, 2, 3, 4, 5, 10, 20]);
+
+it('cannot exceed logins limit with stale concurrent reads', function ($limit) {
+    Event::fake([Login::class]);
+
+    $user = User::factory()->create();
+
+    MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+        loginsLimit: $limit,
+    );
+
+    // every "request" reads the row before any other one consumes a use
+    $stale = collect(range(1, $limit + 3))->map(
+        fn () => MagicLogin::query()->with('authenticatable')->firstOrFail()
+    );
+
+    $succeeded = $stale->filter(function (MagicLogin $model) {
+        try {
+            $model->login();
+
+            return true;
+        } catch (Exception) {
+            return false;
+        }
+    });
+
+    expect($succeeded)->toHaveCount($limit);
+    expect(MagicLogin::query()->firstOrFail()->logins)->toBe($limit);
+    Event::assertDispatchedTimes(Login::class, $limit);
+})->with([1, 2, 5]);
+
+it('rejects a request that loses the race for the last login', function () {
+    $user = User::factory()->create();
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+        loginsLimit: 1,
+    );
+
+    // the request holds a stale copy while another one consumes the last use
+    MagicLogin::retrieved(fn () => MagicLogin::query()->toBase()->update(['logins' => 1]));
+
+    followingRedirects()
+        ->assertGuest()
+        ->getJson($uri)
+        ->assertStatus(403)
+        ->assertSeeText('Invalid signature.');
+
+    assertGuest();
+    expect(MagicLogin::query()->firstOrFail()->logins)->toBe(1);
+});
+
+it('fires model events when a login is claimed', function () {
+    $user = User::factory()->create();
+
+    MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+        loginsLimit: 1,
+    );
+
+    $events = [];
+    MagicLogin::updating(function () use (&$events) {
+        $events[] = 'updating';
+    });
+    MagicLogin::updated(function () use (&$events) {
+        $events[] = 'updated';
+    });
+
+    $model = MagicLogin::query()->firstOrFail()->login();
+
+    expect($events)->toBe(['updating', 'updated']);
+    expect($model->wasChanged('logins'))->toBeTrue();
+    expect($model->logins)->toBe(1);
+});
+
+it('can login indefinitely with unlimited logins', function () {
+    $user = User::factory()->create();
+
+    MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+        loginsLimit: -1,
+    );
+
+    $stale = collect(range(1, 5))->map(
+        fn () => MagicLogin::query()->with('authenticatable')->firstOrFail()
+    );
+
+    $stale->each(fn (MagicLogin $model) => $model->login());
+
+    expect(MagicLogin::query()->firstOrFail()->logins)->toBe(5);
+});
 
 it('can revoke all uri for single user', function ($force, $count) {
     config()->set('magic-login.force_single', $force);

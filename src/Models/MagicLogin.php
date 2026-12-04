@@ -67,13 +67,56 @@ class MagicLogin extends Model
 
         $this->loadMissing('authenticatable');
 
+        if (! $this->claimLogin()) {
+            throw new Exception;
+        }
+
         auth()->guard($this->guard)->login(
             $this->authenticatable
         );
 
-        $this->increment('logins');
-
         return $this;
+    }
+
+    /**
+     * Atomically consume one use of the link. The limit is enforced by the
+     * database in a single conditional UPDATE, so concurrent requests can
+     * never claim more than `logins_limit` uses in total.
+     *
+     * Mirrors Model::increment() (same save query and model events), adding
+     * the limit condition and checking the affected rows. The in-memory
+     * `logins` value may lag behind the database under concurrency.
+     */
+    protected function claimLogin(): bool
+    {
+        $logins = $this->logins;
+
+        $this->setAttribute('logins', $logins + 1);
+
+        if ($this->fireModelEvent('updating') === false) {
+            $this->setAttribute('logins', $logins);
+
+            return false;
+        }
+
+        $claimed = $this->setKeysForSaveQuery($this->newQueryWithoutScopes())
+            ->where(fn (Builder $query) => $query
+                ->where('logins_limit', -1)
+                ->orWhereColumn('logins', '<', 'logins_limit')
+            )
+            ->increment('logins');
+
+        if ($claimed !== 1) {
+            $this->setAttribute('logins', $logins);
+
+            return false;
+        }
+
+        $this->syncChanges();
+        $this->fireModelEvent('updated', false);
+        $this->syncOriginalAttribute('logins');
+
+        return true;
     }
 
     protected function isAuthenticable(): bool
