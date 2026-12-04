@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-magic-login` will be documented in this file.
 
+## 2.7.2 - 2026-12-04
+
+### What's Changed
+
+* Document security considerations in the README by @enricodelazzari in https://github.com/maize-tech/laravel-magic-login/pull/53
+
+**Full Changelog**: https://github.com/maize-tech/laravel-magic-login/compare/2.7.1...2.7.2
+
 ## 2.7.1 - 2026-12-04
 
 ### What's Changed
