@@ -2,6 +2,14 @@
 
 All notable changes to `laravel-magic-login` will be documented in this file.
 
+## 2.7.1 - 2026-12-04
+
+### What's Changed
+
+* Do not log out the current user on an invalid magic link by @enricodelazzari in https://github.com/maize-tech/laravel-magic-login/pull/51
+
+**Full Changelog**: https://github.com/maize-tech/laravel-magic-login/compare/2.7.0...2.7.1
+
 ## 2.7.0 - 2026-12-04
 
 ### What's Changed
