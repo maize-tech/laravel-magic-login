@@ -79,6 +79,26 @@ class MagicLink
 
     public function route()
     {
+        if (Config::confirmationEnabled()) {
+            // GET only shows the confirmation page, POST performs the login:
+            // the configured route methods are ignored on purpose.
+            Route::get(
+                uri: Config::getRouteUri(),
+                action: Config::getConfirmationController()
+            )
+                ->name(Config::getRouteName())
+                ->middleware(Config::getRouteMiddleware());
+
+            Route::post(
+                uri: Config::getRouteUri(),
+                action: Config::getRouteController()
+            )
+                ->name(Config::getRouteName().'.confirm')
+                ->middleware(Config::getRouteMiddleware());
+
+            return;
+        }
+
         Route::match(
             methods: Config::getRouteMethods(),
             uri: Config::getRouteUri(),

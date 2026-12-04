@@ -7,6 +7,7 @@ use Exception;
 use Illuminate\Routing\Exceptions\InvalidSignatureException;
 use Illuminate\Support\Arr;
 use Maize\MagicLogin\Actions\SendMagicLinkAction;
+use Maize\MagicLogin\Http\Controllers\MagicLoginConfirmationController;
 use Maize\MagicLogin\Http\Controllers\MagicLoginController;
 use Maize\MagicLogin\Http\Middleware\ValidateSignature;
 use Maize\MagicLogin\Models\MagicLogin;
@@ -116,6 +117,30 @@ class Config
             ?? ValidateSignature::class;
 
         return Arr::wrap($middleware);
+    }
+
+    public static function confirmationEnabled(): bool
+    {
+        return (bool) (config('magic-login.confirmation.enabled') ?? false);
+    }
+
+    public static function getConfirmationIdentifier(): string
+    {
+        return config('magic-login.confirmation.identifier')
+            ?? 'email';
+    }
+
+    public static function getConfirmationView(): string
+    {
+        return config('magic-login.confirmation.view')
+            ?? 'magic-login::confirm';
+    }
+
+    public static function getConfirmationController(?string $controller = null): string
+    {
+        return $controller
+            ?? config('magic-login.confirmation.controller')
+            ?? MagicLoginConfirmationController::class;
     }
 
     public static function getException(): Exception

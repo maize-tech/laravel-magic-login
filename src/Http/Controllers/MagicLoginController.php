@@ -13,6 +13,12 @@ class MagicLoginController
 {
     public function __invoke(MagicLoginRequest $request): Redirector|RedirectResponse
     {
+        // With the confirmation page enabled a link can only log in through
+        // the CSRF protected POST, no matter how the route was registered.
+        if (Config::confirmationEnabled() && ! $request->isMethod('POST')) {
+            throw Config::getException();
+        }
+
         try {
             /** @var MagicLogin */
             $model = Config::getModel()

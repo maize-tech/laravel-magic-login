@@ -28,6 +28,7 @@ class TestCase extends Orchestra
 
         Schema::create('users', function (Blueprint $table) {
             $table->id();
+            $table->string('email')->nullable();
             $table->timestamps();
         });
 
