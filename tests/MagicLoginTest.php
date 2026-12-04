@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
@@ -450,9 +451,7 @@ it('cannot exceed logins limit with stale concurrent reads', function ($limit) {
     );
 
     // every "request" reads the row before any other one consumes a use
-    $stale = collect(range(1, $limit + 3))->map(
-        fn () => MagicLogin::query()->with('authenticatable')->firstOrFail()
-    );
+    $stale = Collection::times($limit + 3, fn () => MagicLogin::first());
 
     $succeeded = $stale->filter(function (MagicLogin $model) {
         try {
@@ -465,7 +464,7 @@ it('cannot exceed logins limit with stale concurrent reads', function ($limit) {
     });
 
     expect($succeeded)->toHaveCount($limit);
-    expect(MagicLogin::query()->firstOrFail()->logins)->toBe($limit);
+    expect(MagicLogin::first()->logins)->toBe($limit);
     Event::assertDispatchedTimes(Login::class, $limit);
 })->with([1, 2, 5]);
 
@@ -488,7 +487,7 @@ it('rejects a request that loses the race for the last login', function () {
         ->assertSeeText('Invalid signature.');
 
     assertGuest();
-    expect(MagicLogin::query()->firstOrFail()->logins)->toBe(1);
+    expect(MagicLogin::first()->logins)->toBe(1);
 });
 
 it('fires model events when a login is claimed', function () {
@@ -508,11 +507,13 @@ it('fires model events when a login is claimed', function () {
         $events[] = 'updated';
     });
 
-    $model = MagicLogin::query()->firstOrFail()->login();
+    $model = MagicLogin::first()->login();
 
     expect($events)->toBe(['updating', 'updated']);
-    expect($model->wasChanged('logins'))->toBeTrue();
-    expect($model->logins)->toBe(1);
+
+    expect($model)
+        ->logins->toBe(1)
+        ->wasChanged('logins')->toBeTrue();
 });
 
 it('can login indefinitely with unlimited logins', function () {
@@ -524,13 +525,10 @@ it('can login indefinitely with unlimited logins', function () {
         loginsLimit: -1,
     );
 
-    $stale = collect(range(1, 5))->map(
-        fn () => MagicLogin::query()->with('authenticatable')->firstOrFail()
-    );
+    Collection::times(5, fn () => MagicLogin::first())
+        ->each(fn (MagicLogin $model) => $model->login());
 
-    $stale->each(fn (MagicLogin $model) => $model->login());
-
-    expect(MagicLogin::query()->firstOrFail()->logins)->toBe(5);
+    expect(MagicLogin::first()->logins)->toBe(5);
 });
 
 it('can revoke all uri for single user', function ($force, $count) {
