@@ -16,6 +16,7 @@ use Maize\MagicLogin\Tests\Support\Exceptions\InvalidSignatureTestException;
 use Maize\MagicLogin\Tests\Support\Models\Admin;
 use Maize\MagicLogin\Tests\Support\Models\User;
 
+use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertAuthenticatedAs;
 use function Pest\Laravel\assertGuest;
 use function Pest\Laravel\followingRedirects;
@@ -442,6 +443,100 @@ it('issues single-use links with the default configuration', function () {
 
     assertGuest();
     expect(MagicLogin::first()->logins)->toBe(1);
+});
+
+it('does not log out the current user when the link is no longer usable', function (Closure $generator) {
+    $owner = User::factory()->create();
+    $current = User::factory()->create();
+
+    $uri = $generator($owner);
+
+    actingAs($current);
+
+    followingRedirects()
+        ->getJson($uri)
+        ->assertStatus(403)
+        ->assertSeeText('Invalid signature.');
+
+    assertAuthenticatedAs($current);
+})->with([
+    'consumed link' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+                loginsLimit: 1,
+            );
+
+            followingRedirects()
+                ->assertGuest()
+                ->getJson($uri)
+                ->assertStatus(200)
+                ->assertSeeText('home');
+
+            auth()->logout();
+
+            expect(MagicLogin::first()->logins)->toBe(1);
+
+            return $uri;
+        },
+    ],
+    'link revoked by force single' => [
+        function (User $owner) {
+            config()->set('magic-login.force_single', true);
+
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            expect(MagicLogin::count())->toBe(1);
+
+            return $uri;
+        },
+    ],
+    'link with deleted record' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            MagicLogin::query()->delete();
+
+            expect(MagicLogin::count())->toBe(0);
+
+            return $uri;
+        },
+    ],
+]);
+
+it('keeps the configured exception without logging out the current user', function () {
+    config()->set('magic-login.exception', InvalidSignatureTestException::class);
+
+    $owner = User::factory()->create();
+    $current = User::factory()->create();
+
+    $uri = MagicLink::make(
+        authenticatable: $owner,
+        redirectUrl: '/home',
+    );
+
+    MagicLogin::query()->delete();
+
+    actingAs($current);
+
+    followingRedirects()
+        ->getJson($uri)
+        ->assertStatus(418)
+        ->assertSeeText('Invalid signature (418).');
+
+    assertAuthenticatedAs($current);
 });
 
 it('allows unlimited logins only when explicitly configured', function () {
