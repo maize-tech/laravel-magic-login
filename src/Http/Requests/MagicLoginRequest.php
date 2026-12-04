@@ -25,7 +25,7 @@ class MagicLoginRequest extends FormRequest
         )->toArray();
     }
 
-    public function uuid(): string
+    public function getUuid(): string
     {
         return data_get(
             $this->getAuthData(),
