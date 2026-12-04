@@ -455,6 +455,30 @@ MagicLogin::query()
     ->count(); // returns 0
 ```
 
+## Security considerations
+
+### Magic links are not bound to a browser
+
+A magic link is not tied to the browser or the session that requested it: whoever opens it is logged in to the account the link was generated for.
+
+This means someone can generate a link for *their own* account and get another person to open it (through an email, a chat message or a web page).
+That person ends up logged in to an account that is not theirs and, if they enter any data (addresses, payment details, private content), the owner of the account can read it by logging back in.
+This is known as login CSRF. It does not give access to the other person's own account.
+
+The package cannot prevent this on its own, so we recommend the following in your application:
+
+- **Always show which account is logged in.** Display the name or email of the current user in a visible place (e.g. the page header), and show a message right after the login, such as "You are logged in as jane@example.com".
+- **Confirm the account before sensitive operations.** Before saving payment methods, addresses or other personal data, show the current account or ask the user for a confirmation.
+- **Keep the secure defaults.** Links are single-use (`logins_limit` is `1`), short-lived (`expiration` is `120` minutes, lower it if you can) and each new link revokes the previous ones (`force_single` is `true`). Raising `logins_limit`, or setting it to `-1`, makes the link reusable by anyone who obtains a copy of it until it expires or is revoked.
+- **Register the route in `routes/web.php`**, so it runs with the `web` middleware group, and keep the session cookie `SameSite` attribute set to `lax` or `strict` (`same_site` option under `config/session.php`).
+- **Keep the link out of logs and `Referer` headers.** Do not show the magic link in pages that load third-party resources, and use a restrictive `Referrer-Policy` (e.g. `no-referrer` or `strict-origin-when-cross-origin`).
+
+### Email scanners
+
+Some email clients and spam filters open the links found in a message before the user does.
+With single-use links this can consume the link in advance, and the user gets an error when clicking it.
+If your users are affected, consider raising `logins_limit` slightly for those links, keeping in mind the trade-off described above.
+
 ## Testing
 
 ```bash
