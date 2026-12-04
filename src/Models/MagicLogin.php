@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Maize\MagicLogin\Support\Config;
 
 /**
  * @property string $uuid
@@ -76,6 +77,34 @@ class MagicLogin extends Model
         );
 
         return $this;
+    }
+
+    /**
+     * Whether the link can still be used to login, without consuming it.
+     */
+    public function canLogin(): bool
+    {
+        return $this->isAuthenticable();
+    }
+
+    /**
+     * The account identifier shown in the confirmation page.
+     * Override this method to customize it: the value is always escaped by
+     * the view and should let users recognize their own account.
+     */
+    public function getConfirmationIdentifier(): string
+    {
+        $this->loadMissing('authenticatable');
+
+        $identifier = $this->authenticatable?->getAttribute(
+            Config::getConfirmationIdentifier()
+        );
+
+        if (is_scalar($identifier) && filled($identifier)) {
+            return (string) $identifier;
+        }
+
+        return (string) $this->authenticatable?->getKey();
     }
 
     /**

@@ -8,6 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
 use Maize\MagicLogin\Facades\MagicLink;
 use Maize\MagicLogin\Models\MagicLogin;
 use Maize\MagicLogin\Notifications\MagicLinkNotification;
@@ -20,6 +21,10 @@ use function Pest\Laravel\actingAs;
 use function Pest\Laravel\assertAuthenticatedAs;
 use function Pest\Laravel\assertGuest;
 use function Pest\Laravel\followingRedirects;
+use function Pest\Laravel\get;
+use function Pest\Laravel\getJson;
+use function Pest\Laravel\post;
+use function Pest\Laravel\postJson;
 use function Spatie\PestPluginTestTime\testTime;
 
 it('can generate valid uri', function (Authenticatable&Model $user, $generator, $redirectUrl, $guard, $expiration) {
@@ -731,3 +736,417 @@ it('can fail with guest user', function ($route) {
     'home',
     'dashboard',
 ]);
+
+/**
+ * Enable the confirmation page and register the routes like an application
+ * would do in routes/web.php (session + CSRF middlewares).
+ */
+function enableConfirmation(): void
+{
+    config()->set('magic-login.confirmation.enabled', true);
+
+    Route::middleware('web')->group(fn () => MagicLink::route());
+    Route::getRoutes()->refreshNameLookups();
+
+    // Laravel skips the CSRF check while running unit tests: leave the
+    // testing environment so the real protection is exercised.
+    app()->instance('env', 'production');
+}
+
+function userWithEmail(string $email): User
+{
+    $user = User::factory()->create();
+    $user->forceFill(['email' => $email])->save();
+
+    return $user;
+}
+
+function freshCsrfToken(): string
+{
+    session()->regenerateToken();
+
+    return session()->token();
+}
+
+/** The signed url the confirmation form posts to, read from the page. */
+function confirmationFormAction(string $html): string
+{
+    expect(preg_match('/<form method="POST" action="([^"]+)">/', $html, $matches))->toBe(1);
+
+    return html_entity_decode($matches[1], ENT_QUOTES);
+}
+
+it('shows the confirmation page without authenticating on GET', function () {
+    enableConfirmation();
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    $response = get($uri)
+        ->assertOk()
+        ->assertViewIs('magic-login::confirm')
+        ->assertSeeText('Sign in as owner@example.com')
+        ->assertHeader('Referrer-Policy', 'no-referrer')
+        ->assertHeader('X-Frame-Options', 'DENY');
+
+    expect($response->headers->get('Cache-Control'))->toContain('no-store');
+
+    // the form posts back to the full signed url, with a CSRF token
+    $action = confirmationFormAction($response->getContent());
+
+    parse_str(parse_url($uri, PHP_URL_QUERY), $expected);
+    parse_str(parse_url($action, PHP_URL_QUERY), $actual);
+
+    expect($actual)->toBe($expected);
+    expect(parse_url($action, PHP_URL_PATH))->toBe('/magic-login');
+
+    $response->assertSee('name="_token" value="'.session()->token().'"', false);
+
+    // the page must not load anything from elsewhere, its url is a credential
+    expect($response->getContent())
+        ->not->toMatch('/\b(src|href)\s*=/i')
+        ->not->toMatch('/url\(|@import/i');
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(0);
+});
+
+it('authenticates on POST with a valid signature and CSRF token', function () {
+    enableConfirmation();
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    $action = confirmationFormAction(get($uri)->assertOk()->getContent());
+
+    assertGuest();
+
+    post($action, ['_token' => session()->token()])
+        ->assertRedirect('/home');
+
+    assertAuthenticatedAs($user);
+    expect(MagicLogin::first()->logins)->toBe(1);
+
+    // the link is single-use: neither the page nor the login work anymore
+    auth()->logout();
+
+    getJson($uri)->assertStatus(403);
+    postJson($uri, ['_token' => freshCsrfToken()])->assertStatus(403);
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(1);
+});
+
+it('rejects a POST without CSRF token when confirmation is enabled', function (array $payload) {
+    enableConfirmation();
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    get($uri)->assertOk();
+
+    post($uri, $payload)->assertStatus(419);
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(0);
+})->with([
+    'missing token' => [[]],
+    'wrong token' => [['_token' => 'not-the-session-token']],
+]);
+
+it('rejects a POST with an invalid signature when confirmation is enabled', function (Closure $tamper) {
+    enableConfirmation();
+
+    testTime()->freeze();
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+        expiration: 10,
+    );
+
+    get($uri)->assertOk();
+
+    postJson($tamper($uri), ['_token' => session()->token()])
+        ->assertStatus(403)
+        ->assertSeeText('Invalid signature.');
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(0);
+})->with([
+    'tampered signature' => [fn (string $uri) => $uri.'tampered'],
+    'missing signature' => [fn (string $uri) => preg_replace('/&signature=[^&]+/', '', $uri)],
+    'unsigned url' => [fn (string $uri) => '/magic-login'],
+    'expired link' => [function (string $uri) {
+        testTime()->addMinutes(11);
+
+        return $uri;
+    }],
+]);
+
+it('does not show the confirmation page for a link that is no longer usable', function (Closure $generator) {
+    enableConfirmation();
+
+    config()->set('magic-login.exception', InvalidSignatureTestException::class);
+
+    testTime()->freeze();
+
+    $uri = $generator(userWithEmail('owner@example.com'));
+
+    assertGuest();
+
+    getJson($uri)
+        ->assertStatus(418)
+        ->assertSeeText('Invalid signature (418).')
+        ->assertDontSeeText('owner@example.com');
+
+    postJson($uri, ['_token' => freshCsrfToken()])
+        ->assertStatus(418)
+        ->assertSeeText('Invalid signature (418).');
+
+    assertGuest();
+})->with([
+    'consumed link' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+                loginsLimit: 1,
+            );
+
+            post($uri, ['_token' => freshCsrfToken()])->assertRedirect('/home');
+
+            auth()->logout();
+
+            expect(MagicLogin::first()->logins)->toBe(1);
+
+            return $uri;
+        },
+    ],
+    'revoked link' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            MagicLink::revokeAll($owner);
+
+            return $uri;
+        },
+    ],
+    'link revoked by force single' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            return $uri;
+        },
+    ],
+    'expired link' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+                expiration: 10,
+            );
+
+            testTime()->addMinutes(11);
+
+            return $uri;
+        },
+    ],
+    'link of a deleted user' => [
+        function (User $owner) {
+            $uri = MagicLink::make(
+                authenticatable: $owner,
+                redirectUrl: '/home',
+            );
+
+            $owner->delete();
+
+            return $uri;
+        },
+    ],
+]);
+
+it('shows the account of the link to an already authenticated user and keeps them logged in until they confirm', function () {
+    enableConfirmation();
+
+    $owner = userWithEmail('owner@example.com');
+    $current = userWithEmail('current@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $owner,
+        redirectUrl: '/home',
+    );
+
+    actingAs($current);
+
+    get($uri)
+        ->assertOk()
+        ->assertSeeText('Sign in as owner@example.com')
+        ->assertDontSeeText('current@example.com');
+
+    assertAuthenticatedAs($current);
+    expect(MagicLogin::first()->logins)->toBe(0);
+
+    // a POST without CSRF token does not switch account either
+    post($uri)->assertStatus(419);
+
+    assertAuthenticatedAs($current);
+    expect(MagicLogin::first()->logins)->toBe(0);
+
+    // only the explicit confirmation does
+    post($uri, ['_token' => session()->token()])->assertRedirect('/home');
+
+    assertAuthenticatedAs($owner);
+    expect(MagicLogin::first()->logins)->toBe(1);
+});
+
+it('does not log out the current user on an unusable link when confirmation is enabled', function () {
+    enableConfirmation();
+
+    $owner = userWithEmail('owner@example.com');
+    $current = userWithEmail('current@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $owner,
+        redirectUrl: '/home',
+    );
+
+    MagicLink::revokeAll($owner);
+
+    actingAs($current);
+
+    getJson($uri)->assertStatus(403);
+
+    assertAuthenticatedAs($current);
+
+    postJson($uri, ['_token' => freshCsrfToken()])->assertStatus(403);
+
+    assertAuthenticatedAs($current);
+
+    postJson($uri.'tampered', ['_token' => freshCsrfToken()])->assertStatus(403);
+
+    assertAuthenticatedAs($current);
+});
+
+it('never authenticates on GET when confirmation is enabled, whatever the route methods', function () {
+    config()->set('magic-login.route.methods', ['GET', 'POST']);
+
+    enableConfirmation();
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    followingRedirects()
+        ->get($uri)
+        ->assertOk()
+        ->assertViewIs('magic-login::confirm');
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(0);
+});
+
+it('refuses to login on GET when the login controller is routed directly with confirmation enabled', function () {
+    // the routes were registered before the option was turned on, so GET
+    // still points to the login controller
+    config()->set('magic-login.confirmation.enabled', true);
+
+    $user = userWithEmail('owner@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    followingRedirects()
+        ->getJson($uri)
+        ->assertStatus(403)
+        ->assertSeeText('Invalid signature.');
+
+    assertGuest();
+    expect(MagicLogin::first()->logins)->toBe(0);
+});
+
+it('escapes the identifier shown in the confirmation page', function () {
+    enableConfirmation();
+
+    $user = userWithEmail('<script>alert(1)</script>@example.com');
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    get($uri)
+        ->assertOk()
+        ->assertDontSee('<script>alert(1)</script>', false)
+        ->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;@example.com', false);
+});
+
+it('can customize the identifier shown in the confirmation page', function (Closure $setup, string $expected) {
+    enableConfirmation();
+
+    $user = userWithEmail('owner@example.com');
+
+    $setup($user);
+
+    $uri = MagicLink::make(
+        authenticatable: $user,
+        redirectUrl: '/home',
+    );
+
+    get($uri)
+        ->assertOk()
+        ->assertSeeText("Sign in as {$expected}");
+})->with([
+    'model key when the email is empty' => [
+        fn (User $user) => $user->forceFill(['email' => null])->save(),
+        '1',
+    ],
+    'configured attribute' => [
+        fn (User $user) => config()->set('magic-login.confirmation.identifier', 'id'),
+        '1',
+    ],
+    'overridden model method' => [
+        fn (User $user) => config()->set('magic-login.model', CustomIdentifierMagicLogin::class),
+        'Account #1',
+    ],
+]);
+
+class CustomIdentifierMagicLogin extends MagicLogin
+{
+    protected $table = 'magic_logins';
+
+    public function getConfirmationIdentifier(): string
+    {
+        return 'Account #'.$this->authenticatable->getKey();
+    }
+}

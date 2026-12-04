@@ -13,6 +13,7 @@ class MagicLoginServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-magic-login')
             ->hasConfigFile()
+            ->hasViews()
             ->hasMigration('create_magic_logins_table')
             ->hasInstallCommand(
                 fn (InstallCommand $command) => $command

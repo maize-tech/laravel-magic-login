@@ -125,6 +125,68 @@ return [
 
     'notification' => null,
 
+    'confirmation' => [
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation page
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify whether opening a magic link should show a
+        | confirmation page instead of logging in the user right away.
+        | When enabled, the GET request never authenticates nor consumes the
+        | link: it shows the account the user is about to sign in to, and only
+        | the POST request sent by the confirmation form performs the login.
+        | This lets users check the account before signing in and keeps automated
+        | link openers from consuming single-use links. The route must be
+        | registered with the session and CSRF middlewares (e.g. in routes/web.php).
+        | By default, the value is false.
+        |
+        */
+
+        'enabled' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation identifier
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the attribute of the authenticatable model shown
+        | in the confirmation page to let users recognize the account.
+        | When the attribute is empty, the model key is shown instead.
+        | By default, the value is 'email'.
+        |
+        */
+
+        'identifier' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation view
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the view used to render the confirmation page.
+        | By default, the value is 'magic-login::confirm'.
+        |
+        */
+
+        'view' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation controller
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the fully qualified class name of a custom controller
+        | class used to show the confirmation page.
+        | By default, the value is Maize\MagicLogin\Http\Controllers\MagicLoginConfirmationController::class.
+        |
+        */
+
+        'controller' => null,
+
+    ],
+
     'route' => [
 
         /*
@@ -133,6 +195,8 @@ return [
         |--------------------------------------------------------------------------
         |
         | Here you may specify the route's allowed methods.
+        | Ignored when the confirmation page is enabled: in that case GET
+        | shows the confirmation page and POST performs the login.
         | By default, the value is 'GET'.
         |
         */

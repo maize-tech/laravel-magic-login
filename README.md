@@ -157,6 +157,68 @@ return [
 
     'notification' => null,
 
+    'confirmation' => [
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation page
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify whether opening a magic link should show a
+        | confirmation page instead of logging in the user right away.
+        | When enabled, the GET request never authenticates nor consumes the
+        | link: it shows the account the user is about to sign in to, and only
+        | the POST request sent by the confirmation form performs the login.
+        | This lets users check the account before signing in and keeps automated
+        | link openers from consuming single-use links. The route must be
+        | registered with the session and CSRF middlewares (e.g. in routes/web.php).
+        | By default, the value is false.
+        |
+        */
+
+        'enabled' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation identifier
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the attribute of the authenticatable model shown
+        | in the confirmation page to let users recognize the account.
+        | When the attribute is empty, the model key is shown instead.
+        | By default, the value is 'email'.
+        |
+        */
+
+        'identifier' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation view
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the view used to render the confirmation page.
+        | By default, the value is 'magic-login::confirm'.
+        |
+        */
+
+        'view' => null,
+
+        /*
+        |--------------------------------------------------------------------------
+        | Confirmation controller
+        |--------------------------------------------------------------------------
+        |
+        | Here you may specify the fully qualified class name of a custom controller
+        | class used to show the confirmation page.
+        | By default, the value is Maize\MagicLogin\Http\Controllers\MagicLoginConfirmationController::class.
+        |
+        */
+
+        'controller' => null,
+
+    ],
+
     'route' => [
 
         /*
@@ -165,6 +227,8 @@ return [
         |--------------------------------------------------------------------------
         |
         | Here you may specify the route's allowed methods.
+        | Ignored when the confirmation page is enabled: in that case GET
+        | shows the confirmation page and POST performs the login.
         | By default, the value is 'GET'.
         |
         */
@@ -311,6 +375,83 @@ When enabled, users can only have one valid link at a time.
 This means that when a new link is created, all previously created links are invalidated.
 
 To enable this option, you can set the `force_single` attribute under `config/magic-login.php` to `true`.
+
+### Confirmation page
+
+By default, opening a magic link logs the user in right away.
+You can require an explicit confirmation step instead: the link opens a page showing which account the user is about to sign in to, and the login only happens once they confirm.
+
+This way users always know which account they are entering, and automated link openers (mail gateways, link previewers) cannot consume single-use links before the user clicks them.
+
+You can enable the confirmation page by setting the `confirmation.enabled` attribute under `config/magic-login.php` to `true`:
+
+``` php
+'confirmation' => [
+    'enabled' => true,
+],
+```
+
+When enabled:
+
+- the `GET` request on the magic link **never** authenticates, never consumes a login and never changes who is logged in. After validating the signature and checking that the link is still usable, it shows a page stating which account the user is about to sign in to, with a "Sign in as ..." button;
+- only the `POST` request sent by that button performs the login. It goes to the same signed url, so signature and expiration are verified again, and it must carry a valid CSRF token;
+- the `route.methods` option is ignored: `MagicLink::route()` always registers `GET` for the confirmation page and `POST` (named `{route.name}.confirm`) for the login. The default login controller also refuses any non-`POST` request, so a link cannot log in through `GET` even if you register the routes yourself;
+- an invalid, consumed or revoked link is rejected with the configured exception, and never logs out the current user.
+
+> [!IMPORTANT]
+> The confirmation page relies on Laravel's session and CSRF protection: `MagicLink::route()` **must** be registered in `routes/web.php` (or in any route group using the `web` middleware group). Do not register it in `routes/api.php` and do not add the route to the CSRF exceptions, otherwise the confirmation step cannot work as intended.
+
+The option is read when the routes are registered: if you cache your routes, remember to run `php artisan route:cache` again after changing it.
+
+#### Customize the identifier
+
+The page shows a single piece of information about the account: by default its `email` attribute, falling back to the model key when the attribute is empty.
+
+You can pick a different attribute with the `confirmation.identifier` option:
+
+``` php
+'confirmation' => [
+    'enabled' => true,
+    'identifier' => 'username',
+],
+```
+
+For anything more complex, extend the `MagicLogin` model, override the `getConfirmationIdentifier` method and set the `model` attribute under `config/magic-login.php` to your class:
+
+``` php
+use Maize\MagicLogin\Models\MagicLogin as BaseMagicLogin;
+
+class MagicLogin extends BaseMagicLogin
+{
+    protected $table = 'magic_logins';
+
+    public function getConfirmationIdentifier(): string
+    {
+        return $this->authenticatable->full_name;
+    }
+}
+```
+
+Choose a value users can recognize as their own account, and nothing more: anyone holding the link can see it.
+
+#### Customize the view
+
+You can publish the confirmation view with:
+
+```bash
+php artisan vendor:publish --tag="magic-login-views"
+```
+
+The view is published to `resources/views/vendor/magic-login/confirm.blade.php` and receives two variables:
+
+- `$identifier`: the account identifier. Always print it with Blade's escaped syntax (`{{ $identifier }}`), never with `{!! !!}`;
+- `$action`: the signed url the form must `POST` to. Keep the `@csrf` directive in the form.
+
+Alternatively, you can point the `confirmation.view` option to any view of your application.
+
+The url of the page is itself the signed link, so the response is sent with the `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY` headers, and the default view does not load any external resource. If you customize the view, avoid external assets (fonts, scripts, analytics, images) for the same reason.
+
+You can also replace the controller rendering the page with the `confirmation.controller` option; the `route.controller` and `route.middleware` options keep working as usual and apply to the `POST` request too.
 
 ### Magic link generator options
 

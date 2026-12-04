@@ -2,6 +2,12 @@
 
 All notable changes to `laravel-magic-login` will be documented in this file.
 
+## Unreleased
+
+### What's Changed
+
+* Add an optional confirmation page before login (`confirmation.enabled`, disabled by default): `GET` shows the account the link belongs to, and only the confirmation `POST` logs in
+
 ## 2.7.1 - 2026-12-04
 
 ### What's Changed
